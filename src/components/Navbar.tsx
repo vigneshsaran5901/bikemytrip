@@ -2,7 +2,6 @@ import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { AlertTriangle, ArrowUpRight, Menu, X } from 'lucide-react'
 import { SITE_CONFIG } from '../data/siteConfig'
-import { BrandMark } from './BrandMark'
 
 interface NavbarProps {
   onJoinRideClick: () => void
@@ -96,9 +95,21 @@ export function Navbar({ onJoinRideClick }: NavbarProps) {
               e.preventDefault()
               scrollToSection('#home')
             }}
-            className="focus:outline-none"
+            className="flex items-center gap-2.5 focus:outline-none"
           >
-            <BrandMark />
+            <img
+              src="/images/logo.jpg"
+              alt={SITE_CONFIG.brandName}
+              className="h-9 w-9 object-contain"
+            />
+            <div className="leading-tight">
+              <span className="block font-display text-lg font-black uppercase tracking-wide text-[#F4F3EF]">
+                {SITE_CONFIG.brandName}
+              </span>
+              <span className="block font-mono-label text-[9px] text-[#9A9A95]">
+                CHN // 155-650CC
+              </span>
+            </div>
           </a>
 
           {/* Desktop Links */}

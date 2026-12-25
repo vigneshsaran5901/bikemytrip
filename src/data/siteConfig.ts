@@ -22,7 +22,7 @@ export const SITE_CONFIG = {
     active: true,
     badge: 'LIVE NOTICE',
     message:
-      'ECR Dawn Run flag-off shifted 15 min earlier to 05:15 AM IST from Sholinganallur Toll Gate due to light coastal mist. Carry clear visor.',
+      'SUNDAY RIDE LIVE: BMT Sunrise Riders Meet — Dec 27, 2026 to Ennore Thazankuppam Rock Beach. Free ride (155cc–650cc). Register now to unlock the WhatsApp group.',
     ctaLabel: 'View Briefing',
     targetId: 'announcements',
   },
