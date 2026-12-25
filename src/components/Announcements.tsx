@@ -47,6 +47,8 @@ export function Announcements() {
   const [items, setItems] = useState(ANNOUNCEMENTS)
 
   useEffect(() => {
+    if (!supabase) return
+
     let mounted = true
 
     supabase
