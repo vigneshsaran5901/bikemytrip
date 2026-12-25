@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { ArrowUpRight, Mail, Minus, Plus, MapPin } from 'lucide-react'
 import { FAQ_ITEMS, SITE_CONFIG } from '../data/siteConfig'
-import { BrandMark } from './BrandMark'
 
 function InstagramIcon({ className = 'h-3.5 w-3.5' }: { className?: string }) {
   return (
@@ -132,7 +131,28 @@ export function FaqAndFooter({ onScrollTo, onJoinRideClick }: FaqAndFooterProps)
             {/* Zone 1: Brand Mark & Tagline */}
             <div className="md:col-span-5 py-12 md:pr-10 flex flex-col justify-between gap-6">
               <div>
-                <BrandMark />
+                <a
+                  href="#home"
+                  onClick={(e) => {
+                    e.preventDefault()
+                    onScrollTo('home')
+                  }}
+                  className="inline-flex items-center gap-2.5 focus:outline-none"
+                >
+                  <img
+                    src="/images/logo.png"
+                    alt={SITE_CONFIG.brandName}
+                    className="h-9 w-9 object-contain"
+                  />
+                  <div className="leading-tight">
+                    <span className="block font-display text-lg font-black uppercase tracking-wide text-[#F4F3EF]">
+                      {SITE_CONFIG.brandName}
+                    </span>
+                    <span className="block font-mono-label text-[9px] text-[#9A9A95]">
+                      CHN // 155-650CC
+                    </span>
+                  </div>
+                </a>
                 <p className="mt-4 font-mono-label text-[11px] text-[#D1FF00]">
                   Bike My Trip • Chennai, Tamil Nadu
                 </p>
