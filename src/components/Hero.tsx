@@ -132,14 +132,14 @@ export function Hero({ onScrollTo }: HeroProps) {
                 <div className="absolute inset-x-0 bottom-0 flex items-end justify-between bg-gradient-to-t from-[#0B0B0B]/90 via-[#0B0B0B]/40 to-transparent p-4">
                   <div>
                     <span className="font-mono-label text-[10px] text-[#D1FF00]">
-                      ECR COASTAL SECTOR
+                      Pulicut Lake Ride
                     </span>
                     <p className="font-display text-xl font-bold uppercase tracking-wide text-[#F4F3EF]">
-                      05:15 AM Dawn Pack Rollout
+                      
                     </p>
                   </div>
                   <span className="hidden sm:inline-block border border-[#333333] bg-[#111111]/90 px-2.5 py-1 font-mono-label text-[10px] text-[#F4F3EF]">
-                    STAGGERED 2×2
+                    2026-12-19
                   </span>
                 </div>
               </motion.div>
@@ -159,7 +159,7 @@ export function Hero({ onScrollTo }: HeroProps) {
                 />
                 <div className="absolute inset-x-0 bottom-0 bg-[#111111]/90 border-t border-[#333333] px-2.5 py-1.5 flex items-center justify-between">
                   <span className="font-mono-label text-[9px] text-[#F4F3EF]">
-                    ECE / DOT
+                    
                   </span>
                   <span className="h-1.5 w-1.5 bg-[#D1FF00]" />
                 </div>
