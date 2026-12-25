@@ -129,7 +129,7 @@ export const FOUNDERS: Founder[] = [
     bike: 'KTM 390 Adventure',
     engineCc: '373cc',
     kmLogged: '32,200+ KM',
-    bio: 'Powers the tech and keeps the pack moving on the tarmac. Between managing Bike My Trip's digital platforms, registration flows, and behind-the-scenes systems, Vignesh rides as a Marshal—ensuring every rollout runs smoothly both online and on the highway.',
+    bio: "Powers the tech and keeps the pack moving on the tarmac. Between managing Bike My Trip's digital platforms, registration flows, and behind-the-scenes systems, Vignesh rides as a Marshal—ensuring every rollout runs smoothly both online and on the highway.",
     portrait: '/images/founder-vignesh.jpg',
     instagram: 'https://www.instagram.com/v_ke_?cnvx=MTJveDEwdTZneDdkbQ%3D%3D&utm_source=qr',
     email: 'admin@bikemytrip.in',
