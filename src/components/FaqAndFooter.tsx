@@ -140,7 +140,7 @@ export function FaqAndFooter({ onScrollTo, onJoinRideClick }: FaqAndFooterProps)
                   className="inline-flex items-center gap-2.5 focus:outline-none"
                 >
                   <img
-                    src="/images/logo.png"
+                    src="/images/logo.jpg"
                     alt={SITE_CONFIG.brandName}
                     className="h-9 w-9 object-contain"
                   />
