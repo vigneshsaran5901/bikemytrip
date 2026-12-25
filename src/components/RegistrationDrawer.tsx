@@ -11,6 +11,7 @@ import {
   ExternalLink,
   Loader2,
   Lock,
+  Mail,
   MessageCircle,
   QrCode,
   ShieldCheck,
@@ -19,9 +20,8 @@ import {
 import { SITE_CONFIG } from '../data/siteConfig'
 import {
   joinRideWaitlist,
-  sendPhoneOtp,
   submitVerifiedRegistration,
-  verifyPhoneOtp,
+  supabase,
 } from '../lib/supabase'
 import type {
   BloodGroup,
@@ -39,7 +39,6 @@ interface RegistrationDrawerProps {
 const BLOOD_GROUPS: BloodGroup[] = ['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-']
 const BIKE_STYLES = ['Naked', 'Cruiser', 'ADV', 'Faired', 'Retro'] as const
 
-/** Crisp inline SVG UPI QR Matrix graphic so the UPI fallback never relies on broken external APIs */
 function UpiQrGraphic() {
   const cells = [
     '11111010111011111',
@@ -86,13 +85,14 @@ export function RegistrationDrawer({
 }: RegistrationDrawerProps) {
   // Core form fields
   const [fullName, setFullName] = useState('')
-  const [phone, setPhone] = useState('')
-  const [otpCode, setOtpCode] = useState('')
-  const [otpSent, setOtpSent] = useState(false)
-  const [otpVerified, setOtpVerified] = useState(false)
-  const [otpStatus, setOtpStatus] = useState<string | null>(null)
-  const [otpBusy, setOtpBusy] = useState(false)
+  const [email, setEmail] = useState('')
+  const [emailLinkSent, setEmailLinkSent] = useState(false)
+  const [emailVerified, setEmailVerified] = useState(false)
+  const [verifiedUserId, setVerifiedUserId] = useState<string | null>(null)
+  const [emailStatus, setEmailStatus] = useState<string | null>(null)
+  const [emailBusy, setEmailBusy] = useState(false)
 
+  const [phone, setPhone] = useState('')
   const [bikeModel, setBikeModel] = useState('')
   const [engineCc, setEngineCc] = useState('350')
   const [bikeStyle, setBikeStyle] = useState<(typeof BIKE_STYLES)[number]>('Naked')
@@ -125,14 +125,56 @@ export function RegistrationDrawer({
     }
   }, [ride])
 
+  // Detect verified Supabase session after rider clicks the email confirmation link
+  useEffect(() => {
+    const client = supabase
+    if (!ride || !client) return
+
+    let active = true
+
+    const syncSession = async () => {
+      const {
+        data: { session },
+      } = await client.auth.getSession()
+      if (!active) return
+      if (session?.user) {
+        setEmailVerified(true)
+        setVerifiedUserId(session.user.id)
+        if (session.user.email) {
+          setEmail(session.user.email)
+        }
+        setEmailStatus('Email verified via Supabase link.')
+      }
+    }
+
+    syncSession()
+
+    const {
+      data: { subscription },
+    } = client.auth.onAuthStateChange((_event, session) => {
+      if (!active) return
+      if (session?.user) {
+        setEmailVerified(true)
+        setVerifiedUserId(session.user.id)
+        if (session.user.email) {
+          setEmail(session.user.email)
+        }
+        setEmailStatus('Email verified via Supabase link.')
+      }
+    })
+
+    return () => {
+      active = false
+      subscription.unsubscribe()
+    }
+  }, [ride])
+
   const handleClose = () => {
     setError(null)
     setStep('form')
     setVerifiedResult(null)
-    setOtpSent(false)
-    setOtpVerified(false)
-    setOtpCode('')
-    setOtpStatus(null)
+    setEmailLinkSent(false)
+    setEmailStatus(null)
     setUtrNumber('')
     setSubmitting(false)
     onClose()
@@ -149,37 +191,39 @@ export function RegistrationDrawer({
   }, [ride])
 
   const parsedCc = Number(engineCc)
-  const ccInvalid = engineCc !== '' && (Number.isNaN(parsedCc) || parsedCc < 155 || parsedCc > 650)
+  const ccInvalid =
+    engineCc !== '' && (Number.isNaN(parsedCc) || parsedCc < 155 || parsedCc > 650)
 
-  const handleSendOtp = async () => {
+  const handleSendVerificationLink = async () => {
     setError(null)
-    const cleanPhone = phone.replace(/\D/g, '')
-    if (cleanPhone.length !== 10) {
-      setError('Enter a valid 10-digit Indian mobile / WhatsApp number.')
+    const cleanEmail = email.trim().toLowerCase()
+    if (!cleanEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) {
+      setError('Enter a valid email address for verification.')
       return
     }
-    setOtpBusy(true)
-    const res = await sendPhoneOtp(cleanPhone)
-    setOtpBusy(false)
-    if (res.ok) {
-      setOtpSent(true)
-      setOtpStatus(res.message)
-    } else {
-      setError(res.message)
-    }
-  }
 
-  const handleVerifyOtp = async () => {
-    setError(null)
-    const cleanPhone = phone.replace(/\D/g, '')
-    setOtpBusy(true)
-    const res = await verifyPhoneOtp(cleanPhone, otpCode.trim())
-    setOtpBusy(false)
-    if (res.verified) {
-      setOtpVerified(true)
-      setOtpStatus(res.message)
+    const client = supabase
+    if (!client) {
+      setError('Supabase is not configured in this environment.')
+      return
+    }
+
+    setEmailBusy(true)
+    const { error: authError } = await client.auth.signInWithOtp({
+      email: cleanEmail,
+      options: {
+        emailRedirectTo: window.location.origin,
+      },
+    })
+    setEmailBusy(false)
+
+    if (authError) {
+      setError(authError.message)
     } else {
-      setError(res.message)
+      setEmailLinkSent(true)
+      setEmailStatus(
+        'Verification link sent. Open your inbox, click the link, then return here to finish.'
+      )
     }
   }
 
@@ -204,8 +248,8 @@ export function RegistrationDrawer({
 
     if (mode === 'waitlist') return true
 
-    if (!otpVerified) {
-      setError('Please complete mobile OTP verification before submitting.')
+    if (!emailVerified || !verifiedUserId) {
+      setError('Please verify your email using the link sent to your inbox before submitting.')
       return false
     }
     const cleanEmerg = emergencyContactPhone.replace(/\D/g, '')
@@ -214,7 +258,9 @@ export function RegistrationDrawer({
       return false
     }
     if (!rulesAccepted) {
-      setError('You must confirm compliance with mandatory riding gear and Bike My Trip road rules.')
+      setError(
+        'You must confirm compliance with mandatory riding gear and Bike My Trip road rules.'
+      )
       return false
     }
     return true
@@ -245,13 +291,11 @@ export function RegistrationDrawer({
       return
     }
 
-    // Paid ride routes to conditional checkout step first
     if (ride.rideType === 'PAID') {
       setStep('payment')
       return
     }
 
-    // Free ride submits immediately after OTP verification
     await completeRegistration()
   }
 
@@ -266,9 +310,11 @@ export function RegistrationDrawer({
       const result = await submitVerifiedRegistration(
         {
           rideId: ride.id,
+          userId: verifiedUserId ?? undefined,
+          email: email.trim().toLowerCase(),
           fullName: fullName.trim(),
           phone: phone.replace(/\D/g, ''),
-          otpVerified,
+          otpVerified: emailVerified,
           bikeModel: bikeModel.trim(),
           engineCc: parsedCc,
           bikeStyle,
@@ -378,7 +424,7 @@ export function RegistrationDrawer({
             {mode === 'register' && (
               <div className="grid grid-cols-3 border-b border-[#242424] bg-[#141414] font-mono-label text-[9px]">
                 {[
-                  { id: 'form', label: '01 Rider & OTP' },
+                  { id: 'form', label: '01 Rider & Email' },
                   {
                     id: 'payment',
                     label: ride.rideType === 'PAID' ? '02 Payment' : '02 Instant Check',
@@ -429,7 +475,59 @@ export function RegistrationDrawer({
                     />
                   </div>
 
-                  {/* Mobile + OTP Verification */}
+                  {/* Email Verification Link (Free Supabase Auth) */}
+                  {mode === 'register' && (
+                    <div>
+                      <label className="block font-mono-label text-[10px] text-[#9A9A95] mb-1.5">
+                        Email Address (Verification Link) *
+                      </label>
+                      <div className="flex gap-2">
+                        <div className="flex items-center border border-[#333333] bg-[#0B0B0B] px-3 text-[#9A9A95]">
+                          <Mail className="h-3.5 w-3.5" />
+                        </div>
+                        <input
+                          type="email"
+                          value={email}
+                          disabled={emailVerified}
+                          onChange={(e) => {
+                            setEmail(e.target.value)
+                            setEmailLinkSent(false)
+                          }}
+                          placeholder="rider@example.com"
+                          required
+                          className="flex-1 border border-[#333333] bg-[#1A1A1A] px-3.5 py-3 text-sm text-[#F4F3EF] placeholder:text-[#666666] focus:border-[#D1FF00] focus:outline-none disabled:opacity-60"
+                        />
+                        {!emailVerified ? (
+                          <button
+                            type="button"
+                            onClick={handleSendVerificationLink}
+                            disabled={emailBusy || !email.trim()}
+                            className="shrink-0 bg-[#F4F3EF] px-3.5 font-mono-label text-[10px] font-bold text-[#111111] hover:bg-[#D1FF00] disabled:opacity-40 cursor-pointer"
+                          >
+                            {emailBusy ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : emailLinkSent ? (
+                              'Resend'
+                            ) : (
+                              'Send Link'
+                            )}
+                          </button>
+                        ) : (
+                          <div className="inline-flex items-center gap-1 border border-[#D1FF00] bg-[#D1FF00]/10 px-3 font-mono-label text-[9px] font-bold text-[#D1FF00]">
+                            <Check className="h-3.5 w-3.5" />
+                            Verified
+                          </div>
+                        )}
+                      </div>
+                      {emailStatus && (
+                        <p className="mt-1.5 font-mono text-[10px] text-[#D1FF00]">
+                          {emailStatus}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {/* WhatsApp / Mobile Number */}
                   <div>
                     <label className="block font-mono-label text-[10px] text-[#9A9A95] mb-1.5">
                       WhatsApp / Mobile Number (+91) *
@@ -442,69 +540,15 @@ export function RegistrationDrawer({
                         type="tel"
                         maxLength={10}
                         value={phone}
-                        onChange={(e) => {
-                          setPhone(e.target.value.replace(/\D/g, ''))
-                          setOtpVerified(false)
-                          setOtpSent(false)
-                        }}
+                        onChange={(e) => setPhone(e.target.value.replace(/\D/g, ''))}
                         placeholder="98400 12345"
                         required
                         className="flex-1 border border-[#333333] bg-[#1A1A1A] px-3.5 py-3 font-mono text-sm text-[#F4F3EF] placeholder:text-[#666666] focus:border-[#D1FF00] focus:outline-none"
                       />
-                      {mode === 'register' && !otpVerified && (
-                        <button
-                          type="button"
-                          onClick={handleSendOtp}
-                          disabled={otpBusy || phone.length !== 10}
-                          className="shrink-0 bg-[#F4F3EF] px-3.5 font-mono-label text-[10px] font-bold text-[#111111] hover:bg-[#D1FF00] disabled:opacity-40 cursor-pointer"
-                        >
-                          {otpBusy ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : otpSent ? (
-                            'Resend'
-                          ) : (
-                            'Send OTP'
-                          )}
-                        </button>
-                      )}
-                      {otpVerified && (
-                        <div className="inline-flex items-center gap-1 border border-[#D1FF00] bg-[#D1FF00]/10 px-3 font-mono-label text-[9px] font-bold text-[#D1FF00]">
-                          <Check className="h-3.5 w-3.5" />
-                          Verified
-                        </div>
-                      )}
                     </div>
-
-                    {/* OTP Entry Box */}
-                    {mode === 'register' && otpSent && !otpVerified && (
-                      <div className="mt-2.5 flex gap-2">
-                        <input
-                          type="text"
-                          maxLength={6}
-                          value={otpCode}
-                          onChange={(e) => setOtpCode(e.target.value.replace(/\D/g, ''))}
-                          placeholder="Enter 6-digit OTP (demo: 123456)"
-                          className="flex-1 border border-[#D1FF00]/60 bg-[#0B0B0B] px-3.5 py-2.5 font-mono text-xs tracking-widest text-[#F4F3EF] focus:border-[#D1FF00] focus:outline-none"
-                        />
-                        <button
-                          type="button"
-                          onClick={handleVerifyOtp}
-                          disabled={otpBusy || otpCode.length !== 6}
-                          className="bg-[#D1FF00] px-4 font-mono-label text-[10px] font-bold text-[#111111] hover:bg-[#bde800] disabled:opacity-40 cursor-pointer"
-                        >
-                          Verify
-                        </button>
-                      </div>
-                    )}
-
-                    {otpStatus && (
-                      <p className="mt-1.5 font-mono text-[10px] text-[#D1FF00]">
-                        {otpStatus}
-                      </p>
-                    )}
                   </div>
 
-                  {/* Bike Model + Engine CC (Strict 155-650cc validation) */}
+                  {/* Bike Model + Engine CC */}
                   <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
                     <div className="sm:col-span-8">
                       <label className="block font-mono-label text-[10px] text-[#9A9A95] mb-1.5">
@@ -623,7 +667,6 @@ export function RegistrationDrawer({
                         />
                       </div>
 
-                      {/* Mandatory Rules & Gear Consent */}
                       <label className="flex items-start gap-3 border border-[#333333] bg-[#1A1A1A] p-4 cursor-pointer hover:border-[#D1FF00]/60 transition-colors">
                         <input
                           type="checkbox"
@@ -638,20 +681,19 @@ export function RegistrationDrawer({
                     </>
                   )}
 
-                  {/* Privacy Note */}
                   <div className="flex items-center gap-2 text-[11px] text-[#9A9A95]">
                     <Lock className="h-3.5 w-3.5 text-[#D1FF00] shrink-0" />
                     <span>
                       {mode === 'waitlist'
                         ? 'We will alert you via WhatsApp/SMS if a slot opens before flag-off.'
-                        : 'WhatsApp group invite link unlocks strictly after verification completes.'}
+                        : 'WhatsApp group invite link unlocks strictly after email verification completes.'}
                     </span>
                   </div>
 
                   <button
                     type="submit"
-                    disabled={submitting}
-                    className="flex w-full items-center justify-center gap-2 bg-[#D1FF00] py-4 font-mono-label text-xs font-bold text-[#111111] transition-all hover:bg-[#bde800] disabled:opacity-50 cursor-pointer"
+                    disabled={submitting || (mode === 'register' && !emailVerified)}
+                    className="flex w-full items-center justify-center gap-2 bg-[#D1FF00] py-4 font-mono-label text-xs font-bold text-[#111111] transition-all hover:bg-[#bde800] disabled:opacity-40 cursor-pointer"
                   >
                     {submitting ? (
                       <>
@@ -681,7 +723,6 @@ export function RegistrationDrawer({
               {/* STEP 2: CONDITIONAL PAYMENT PORTAL (PAID RIDES ONLY) */}
               {step === 'payment' && ride.rideType === 'PAID' && (
                 <div className="space-y-6">
-                  {/* Fare Breakdown */}
                   <div className="border border-[#333333] bg-[#1A1A1A] p-5">
                     <span className="font-mono-label text-[10px] text-[#D1FF00] block mb-3">
                       FARE BREAKDOWN (INR)
@@ -709,7 +750,6 @@ export function RegistrationDrawer({
                     </div>
                   </div>
 
-                  {/* Dual Payment Method Switcher */}
                   <div className="grid grid-cols-2 border border-[#333333]">
                     <button
                       type="button"
@@ -797,7 +837,10 @@ export function RegistrationDrawer({
                             </button>
                           </div>
                           <p className="text-[11px] text-[#9A9A95]">
-                            Exact amount: <strong className="text-[#F4F3EF]">₹{ride.priceInr.toLocaleString('en-IN')}</strong>
+                            Exact amount:{' '}
+                            <strong className="text-[#F4F3EF]">
+                              ₹{ride.priceInr.toLocaleString('en-IN')}
+                            </strong>
                           </p>
                         </div>
                       </div>
@@ -870,7 +913,6 @@ export function RegistrationDrawer({
                     </div>
                   </div>
 
-                  {/* Digital Ride Pass Summary */}
                   <div className="border border-[#333333] bg-[#1A1A1A] p-5 space-y-3">
                     <div className="flex items-center justify-between border-b border-[#333333] pb-3">
                       <span className="font-mono-label text-[9px] text-[#9A9A95]">
@@ -916,7 +958,6 @@ export function RegistrationDrawer({
                     </div>
                   </div>
 
-                  {/* Prominent WhatsApp Group Unlock CTA */}
                   <div className="space-y-3">
                     <a
                       href={verifiedResult.whatsappInviteUrl}
@@ -966,8 +1007,12 @@ export function RegistrationDrawer({
                     You’re On The Waitlist
                   </h3>
                   <p className="text-sm text-[#9A9A95] max-w-sm mx-auto leading-relaxed">
-                    We’ve saved <strong className="text-[#F4F3EF]">{bikeModel} ({engineCc}cc)</strong> for{' '}
-                    <strong className="text-[#F4F3EF]">{ride.title}</strong>. You’ll receive priority alert at +91 {phone} if a slot opens up.
+                    We’ve saved{' '}
+                    <strong className="text-[#F4F3EF]">
+                      {bikeModel} ({engineCc}cc)
+                    </strong>{' '}
+                    for <strong className="text-[#F4F3EF]">{ride.title}</strong>. You’ll
+                    receive priority alert at +91 {phone} if a slot opens up.
                   </p>
                   <button
                     type="button"

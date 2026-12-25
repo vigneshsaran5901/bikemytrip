@@ -77,26 +77,32 @@ export async function fetchUpcomingRides(): Promise<{
 }
 
 /**
- * Triggers SMS OTP via Supabase Auth when configured.
- * In demo mode, returns a simulated OTP challenge (demo code: 123456 or any 6 digits).
+ * Sends a free Email Magic Link via Supabase Auth when configured.
+ * In demo mode, simulates sending a verification link.
  */
-export async function sendPhoneOtp(phoneDigits: string): Promise<{
+export async function sendEmailVerificationLink(email: string): Promise<{
   ok: boolean
   mode: 'supabase' | 'demo'
   message: string
 }> {
-  const e164 = `+91${phoneDigits}`
+  const cleanEmail = email.trim().toLowerCase()
 
   if (!supabase) {
     await wait(650)
     return {
       ok: true,
       mode: 'demo',
-      message: `Demo OTP sent to +91 ${phoneDigits}. Enter 123456 to verify.`,
+      message: `Demo verification link sent to ${cleanEmail}.`,
     }
   }
 
-  const { error } = await supabase.auth.signInWithOtp({ phone: e164 })
+  const { error } = await supabase.auth.signInWithOtp({
+    email: cleanEmail,
+    options: {
+      emailRedirectTo: window.location.origin,
+    },
+  })
+
   if (error) {
     return {
       ok: false,
@@ -108,60 +114,50 @@ export async function sendPhoneOtp(phoneDigits: string): Promise<{
   return {
     ok: true,
     mode: 'supabase',
-    message: `Verification OTP sent via SMS to +91 ${phoneDigits}.`,
+    message: `Verification link sent to ${cleanEmail}. Click it in your inbox, then return here.`,
   }
 }
 
 /**
- * Verifies the 6-digit phone OTP via Supabase Auth or demo verifier.
+ * Checks whether the rider has completed email verification and holds an active session.
  */
-export async function verifyPhoneOtp(
-  phoneDigits: string,
-  token: string
-): Promise<{ verified: boolean; message: string }> {
-  const e164 = `+91${phoneDigits}`
-
+export async function getVerifiedEmailSession(): Promise<{
+  verified: boolean
+  userId: string | null
+  email: string | null
+}> {
   if (!supabase) {
-    await wait(550)
-    if (/^\d{6}$/.test(token)) {
-      return { verified: true, message: 'Phone number verified (Demo Mode).' }
-    }
-    return { verified: false, message: 'Please enter a valid 6-digit OTP code (demo: 123456).' }
+    return { verified: false, userId: null, email: null }
   }
 
-  const { error } = await supabase.auth.verifyOtp({
-    phone: e164,
-    token,
-    type: 'sms',
-  })
+  const {
+    data: { session },
+  } = await supabase.auth.getSession()
 
-  if (error) {
-    return { verified: false, message: error.message }
+  if (!session?.user) {
+    return { verified: false, userId: null, email: null }
   }
 
-  return { verified: true, message: 'Phone number verified via Supabase Auth.' }
+  return {
+    verified: true,
+    userId: session.user.id,
+    email: session.user.email ?? null,
+  }
 }
 
 /**
  * Registers the rider & unlocks that specific ride's private WhatsApp invite URL.
- *
- * SECURITY ARCHITECTURE:
- * In production, `supabase.functions.invoke('verify-ride-registration')` or a
- * SECURITY DEFINER RPC validates OTP session + bike CC + payment reference on
- * the server before querying the locked `ride_private_links` table.
- * Public clients NEVER see WhatsApp URLs in HTML, state, or public ride lists.
  */
 export async function submitVerifiedRegistration(
-  payload: RegistrationFormData,
+  payload: RegistrationFormData & { userId?: string; email?: string },
   ride: Ride
 ): Promise<VerifiedRegistrationResponse> {
-  // Enforce bike CC eligibility even at the service boundary
   if (payload.engineCc < 155 || payload.engineCc > 650) {
     throw new Error('Only motorcycles between 155cc and 650cc are eligible for Bike My Trip.')
   }
 
   if (!payload.otpVerified) {
-    throw new Error('Phone OTP verification is required before completing registration.')
+    throw new Error('Email verification is required before completing registration.')
   }
 
   const passId = `BMT-${ride.code.replace(/[^0-9]/g, '')}-${Math.random()
@@ -178,7 +174,6 @@ export async function submitVerifiedRegistration(
 
   if (!supabase) {
     await wait(900)
-    // Simulated private backend lookup — never embedded in public Ride cards
     const simulatedPrivateInviteMap: Record<string, string> = {
       'ecr-dawn-jan-2027': 'https://chat.whatsapp.com/BMT-CHN-ECR-Dawn-069-DEMO',
       'yelagiri-stay-jan-2027': 'https://chat.whatsapp.com/BMT-CHN-Yelagiri-070-DEMO',
@@ -202,7 +197,6 @@ export async function submitVerifiedRegistration(
     }
   }
 
-  // Production path: invoke Supabase RPC / Edge Function returning the private invite link
   const { data, error } = await supabase.functions.invoke('verify-ride-registration', {
     body: {
       ...payload,
@@ -213,7 +207,8 @@ export async function submitVerifiedRegistration(
 
   if (error || !data?.whatsappInviteUrl) {
     throw new Error(
-      error?.message || 'Registration saved, but invite link verification failed. Contact admin@bikemytrip.in.'
+      error?.message ||
+        'Registration saved, but invite link verification failed. Contact admin@bikemytrip.in.'
     )
   }
 
