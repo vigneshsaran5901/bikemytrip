@@ -1,7 +1,8 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { motion } from 'framer-motion'
 import { Calendar, CloudRain, ShieldAlert, Radio, Sparkles } from 'lucide-react'
 import { ANNOUNCEMENTS } from '../data/siteConfig'
+import { supabase } from '../lib/supabase'
 import type { AnnouncementCategory } from '../types'
 
 const FILTERS: Array<'All' | AnnouncementCategory> = [
@@ -11,6 +12,22 @@ const FILTERS: Array<'All' | AnnouncementCategory> = [
   'Safety',
   'Event',
 ]
+
+function normalizeCategory(raw: string): AnnouncementCategory {
+  const upper = raw.trim().toUpperCase()
+  switch (upper) {
+    case 'RIDE UPDATE':
+      return 'Ride Update'
+    case 'WEATHER':
+      return 'Weather'
+    case 'SAFETY':
+      return 'Safety'
+    case 'EVENT':
+      return 'Event'
+    default:
+      return 'Ride Update'
+  }
+}
 
 function getCategoryIcon(category: AnnouncementCategory) {
   switch (category) {
@@ -27,11 +44,40 @@ function getCategoryIcon(category: AnnouncementCategory) {
 
 export function Announcements() {
   const [activeFilter, setActiveFilter] = useState<'All' | AnnouncementCategory>('All')
+  const [items, setItems] = useState(ANNOUNCEMENTS)
+
+  useEffect(() => {
+    let mounted = true
+
+    supabase
+      .from('announcements')
+      .select('id, category, tag, priority, date, title, summary')
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: false })
+      .then(({ data, error }) => {
+        if (mounted && !error && data && data.length > 0) {
+          const mapped = data.map((row) => ({
+            id: row.id,
+            category: normalizeCategory(row.category),
+            tag: row.tag,
+            urgent: Boolean(row.priority),
+            date: row.date,
+            title: row.title,
+            summary: row.summary,
+          }))
+          setItems(mapped)
+        }
+      })
+
+    return () => {
+      mounted = false
+    }
+  }, [])
 
   const visible =
     activeFilter === 'All'
-      ? ANNOUNCEMENTS
-      : ANNOUNCEMENTS.filter((item) => item.category === activeFilter)
+      ? items
+      : items.filter((item) => item.category === activeFilter)
 
   return (
     <section
