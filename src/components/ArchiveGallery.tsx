@@ -122,7 +122,6 @@ function ArchiveCard({ ride, onClick, className = '' }: TiltCardProps) {
       }}
       className={`group relative text-left flex flex-col overflow-hidden border border-[#333333] bg-[#1A1A1A] transition-[transform,border-color] duration-200 ease-out hover:border-[#D1FF00] hover:z-10 cursor-pointer focus:outline-none focus:border-[#D1FF00] ${className}`}
     >
-      {/* Image */}
       <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#0B0B0B] border-b border-[#333333]">
         <RideImage
           src={ride.image}
@@ -130,7 +129,6 @@ function ArchiveCard({ ride, onClick, className = '' }: TiltCardProps) {
           className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-110"
         />
 
-        {/* Top Meta Overlay */}
         <div className="absolute top-3 left-3 right-3 flex items-center justify-between gap-2">
           <span className="bg-[#111111]/90 border border-[#333333] px-2 py-0.5 font-mono-label text-[9px] text-[#D1FF00]">
             {ride.date}
@@ -140,7 +138,6 @@ function ArchiveCard({ ride, onClick, className = '' }: TiltCardProps) {
           </span>
         </div>
 
-        {/* Hover Reveal Bar */}
         <div className="absolute inset-x-0 bottom-0 translate-y-full group-hover:translate-y-0 transition-transform duration-300 bg-[#D1FF00] text-[#111111] px-4 py-2 flex items-center justify-between">
           <span className="font-mono-label text-[10px] font-bold">
             Open Ride Story
@@ -149,7 +146,6 @@ function ArchiveCard({ ride, onClick, className = '' }: TiltCardProps) {
         </div>
       </div>
 
-      {/* Content */}
       <div className="p-4 sm:p-5 flex-1 flex flex-col justify-between">
         <div>
           <p className="font-mono-label text-[9px] text-[#9A9A95] mb-1 truncate">
@@ -175,7 +171,7 @@ export function ArchiveGallery() {
   const sectionRef = useRef<HTMLElement>(null)
   const [rides, setRides] = useState<PastRide[]>([])
   const [loading, setLoading] = useState(true)
-  const [viewMode, setViewMode] = useState<'marquee' | 'grid'>('grid')
+  const [viewMode, setViewMode] = useState<'marquee' | 'grid'>('marquee')
   const [terrainFilter, setTerrainFilter] = useState<string>('ALL')
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null)
   const touchStartX = useRef<number | null>(null)
@@ -208,19 +204,21 @@ export function ArchiveGallery() {
     }
   }, [])
 
-  // Scrubbed parallax horizontal shift driven by vertical scroll
   const { scrollYProgress } = useScroll({
     target: sectionRef,
     offset: ['start end', 'end start'],
   })
   const parallaxX = useTransform(scrollYProgress, [0, 1], [36, -64])
 
-  const marqueeItems = useMemo(
-    () => (rides.length > 1 ? [...rides, ...rides] : rides),
-    [rides]
-  )
+  // Repeat enough items so the marquee reel stays full and scrolls smoothly even with 2 rides
+  const marqueeItems = useMemo(() => {
+    if (rides.length === 0) return []
+    const base =
+      rides.length >= 4 ? rides : [...rides, ...rides, ...rides, ...rides]
+    return [...base, ...base]
+  }, [rides])
 
-  const terrains = ['ALL', 'Coastal', 'Highway', 'Day Ride', 'Hairpins', 'Forest', 'Ghats']
+  const terrains = ['ALL', 'Coastal', 'Hairpins', 'Forest', 'Ghats']
   const filteredGridRides =
     terrainFilter === 'ALL'
       ? rides
@@ -244,7 +242,6 @@ export function ArchiveGallery() {
     )
   }
 
-  // Keyboard navigation for Lightbox
   useEffect(() => {
     if (selectedIndex === null) return
     const onKeyDown = (e: KeyboardEvent) => {
@@ -266,7 +263,6 @@ export function ArchiveGallery() {
       ref={sectionRef}
       className="relative bg-[#111111] py-20 lg:py-28 border-b border-[#333333] overflow-hidden"
     >
-      {/* Header */}
       <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10 mb-12">
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-6 pb-6 border-b border-[#333333]">
           <div>
@@ -300,7 +296,6 @@ export function ArchiveGallery() {
           </div>
         </div>
 
-        {/* Terrain Filter Strip (only in Grid mode) */}
         <AnimatePresence>
           {viewMode === 'grid' && rides.length > 0 && (
             <motion.div
@@ -329,11 +324,10 @@ export function ArchiveGallery() {
         </AnimatePresence>
       </div>
 
-      {/* Content */}
       {loading ? (
         <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {[0, 1].map((n) => (
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+            {[0, 1, 2].map((n) => (
               <div
                 key={n}
                 className="h-72 border border-[#333333] bg-[#1A1A1A] animate-pulse"
@@ -367,7 +361,7 @@ export function ArchiveGallery() {
         </div>
       ) : (
         <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
             {filteredGridRides.map((ride) => {
               const originalIndex = rides.findIndex((p) => p.id === ride.id)
               return (
@@ -387,7 +381,6 @@ export function ArchiveGallery() {
         </div>
       )}
 
-      {/* Full-Screen Lightbox / Story Drawer */}
       <AnimatePresence>
         {activeRide && selectedIndex !== null && (
           <motion.div
