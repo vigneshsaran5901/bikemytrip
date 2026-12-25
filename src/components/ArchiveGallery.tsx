@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, motion, useScroll, useTransform } from 'framer-motion'
 import {
   ChevronLeft,
@@ -9,8 +9,85 @@ import {
   X,
   ArrowUpRight,
 } from 'lucide-react'
-import { PAST_RIDES } from '../data/siteConfig'
+import { supabase } from '../lib/supabase'
 import type { PastRide } from '../types'
+
+interface PastRideRow {
+  id: string
+  title: string
+  date: string
+  route: string
+  category?: string | null
+  image_url?: string | null
+  summary?: string | null
+  distance?: string | null
+  bikes?: string | null
+  terrain?: string | null
+  lead_marshal?: string | null
+  coordinates?: string | null
+  highlights?: string[] | null
+}
+
+function mapRowToPastRide(row: PastRideRow): PastRide {
+  return {
+    id: row.id,
+    title: row.title,
+    date: row.date,
+    route: row.route,
+    image: row.image_url?.trim() || '',
+    distance: row.distance?.trim() || '—',
+    bikes: row.bikes?.trim() || '155cc–650cc',
+    terrain: row.terrain?.trim() || row.category?.trim() || 'Coastal',
+    leadMarshal: row.lead_marshal?.trim() || 'Arjun',
+    coordinates: row.coordinates?.trim() || 'Chennai Sector',
+    story:
+      row.summary?.trim() ||
+      'Logged mission in the Bike My Trip archive. Full photo reel and debrief notes coming soon.',
+    highlights:
+      Array.isArray(row.highlights) && row.highlights.length > 0
+        ? row.highlights
+        : [
+            'Staggered 2×2 formation',
+            'Marshal-led safety briefing',
+            row.category?.trim() || 'Community Ride',
+          ],
+  }
+}
+
+function RideImage({
+  src,
+  alt,
+  className = '',
+}: {
+  src: string
+  alt: string
+  className?: string
+}) {
+  const [failed, setFailed] = useState(false)
+
+  if (!src || failed) {
+    return (
+      <div className="flex h-full w-full flex-col items-center justify-center bg-[#0B0B0B] px-4 text-center">
+        <span className="font-mono-label text-[9px] text-[#D1FF00] mb-1">
+          PHOTO PENDING
+        </span>
+        <span className="font-mono-label text-[10px] text-[#666666]">
+          Upload to ride-images bucket
+        </span>
+      </div>
+    )
+  }
+
+  return (
+    <img
+      src={src}
+      alt={alt}
+      loading="lazy"
+      onError={() => setFailed(true)}
+      className={className}
+    />
+  )
+}
 
 interface TiltCardProps {
   ride: PastRide
@@ -47,10 +124,9 @@ function ArchiveCard({ ride, onClick, className = '' }: TiltCardProps) {
     >
       {/* Image */}
       <div className="relative aspect-[16/10] w-full overflow-hidden bg-[#0B0B0B] border-b border-[#333333]">
-        <img
+        <RideImage
           src={ride.image}
           alt={`${ride.title} — ${ride.route}`}
-          loading="lazy"
           className="h-full w-full object-cover transition-transform duration-700 ease-out group-hover:scale-110"
         />
 
@@ -97,10 +173,40 @@ function ArchiveCard({ ride, onClick, className = '' }: TiltCardProps) {
 
 export function ArchiveGallery() {
   const sectionRef = useRef<HTMLElement>(null)
-  const [viewMode, setViewMode] = useState<'marquee' | 'grid'>('marquee')
+  const [rides, setRides] = useState<PastRide[]>([])
+  const [loading, setLoading] = useState(true)
+  const [viewMode, setViewMode] = useState<'marquee' | 'grid'>('grid')
   const [terrainFilter, setTerrainFilter] = useState<string>('ALL')
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null)
   const touchStartX = useRef<number | null>(null)
+
+  useEffect(() => {
+    if (!supabase) {
+      setLoading(false)
+      return
+    }
+
+    let mounted = true
+
+    supabase
+      .from('past_rides')
+      .select('*')
+      .order('sort_order', { ascending: true })
+      .order('created_at', { ascending: false })
+      .then(({ data, error }) => {
+        if (!mounted) return
+        if (!error && Array.isArray(data)) {
+          setRides((data as PastRideRow[]).map(mapRowToPastRide))
+        } else {
+          setRides([])
+        }
+        setLoading(false)
+      })
+
+    return () => {
+      mounted = false
+    }
+  }, [])
 
   // Scrubbed parallax horizontal shift driven by vertical scroll
   const { scrollYProgress } = useScroll({
@@ -109,28 +215,32 @@ export function ArchiveGallery() {
   })
   const parallaxX = useTransform(scrollYProgress, [0, 1], [36, -64])
 
-  // Duplicate list for seamless infinite loop in marquee mode
-  const marqueeItems = [...PAST_RIDES, ...PAST_RIDES]
+  const marqueeItems = useMemo(
+    () => (rides.length > 1 ? [...rides, ...rides] : rides),
+    [rides]
+  )
 
-  const terrains = ['ALL', 'Coastal', 'Hairpins', 'Forest', 'Ghats']
+  const terrains = ['ALL', 'Coastal', 'Highway', 'Day Ride', 'Hairpins', 'Forest', 'Ghats']
   const filteredGridRides =
     terrainFilter === 'ALL'
-      ? PAST_RIDES
-      : PAST_RIDES.filter((r) =>
+      ? rides
+      : rides.filter((r) =>
           r.terrain.toLowerCase().includes(terrainFilter.toLowerCase())
         )
 
-  const activeRide = selectedIndex !== null ? PAST_RIDES[selectedIndex] : null
+  const activeRide = selectedIndex !== null ? rides[selectedIndex] : null
 
   const goNext = () => {
     setSelectedIndex((prev) =>
-      prev === null ? null : (prev + 1) % PAST_RIDES.length
+      prev === null || rides.length === 0 ? null : (prev + 1) % rides.length
     )
   }
 
   const goPrev = () => {
     setSelectedIndex((prev) =>
-      prev === null ? null : (prev - 1 + PAST_RIDES.length) % PAST_RIDES.length
+      prev === null || rides.length === 0
+        ? null
+        : (prev - 1 + rides.length) % rides.length
     )
   }
 
@@ -148,7 +258,7 @@ export function ArchiveGallery() {
       window.removeEventListener('keydown', onKeyDown)
       document.body.style.overflow = ''
     }
-  }, [selectedIndex])
+  }, [selectedIndex, rides.length])
 
   return (
     <section
@@ -176,21 +286,23 @@ export function ArchiveGallery() {
                 : 'Filter archive by terrain'}
             </p>
 
-            <button
-              onClick={() =>
-                setViewMode((prev) => (prev === 'marquee' ? 'grid' : 'marquee'))
-              }
-              className="inline-flex items-center gap-2 border border-[#D1FF00] bg-[#1A1A1A] px-4 py-2.5 font-mono-label text-[11px] font-bold text-[#D1FF00] hover:bg-[#D1FF00] hover:text-[#111111] transition-colors cursor-pointer"
-            >
-              <Grid className="h-3.5 w-3.5" />
-              {viewMode === 'marquee' ? 'View All Rides' : 'Back to Reel'}
-            </button>
+            {rides.length > 0 && (
+              <button
+                onClick={() =>
+                  setViewMode((prev) => (prev === 'marquee' ? 'grid' : 'marquee'))
+                }
+                className="inline-flex items-center gap-2 border border-[#D1FF00] bg-[#1A1A1A] px-4 py-2.5 font-mono-label text-[11px] font-bold text-[#D1FF00] hover:bg-[#D1FF00] hover:text-[#111111] transition-colors cursor-pointer"
+              >
+                <Grid className="h-3.5 w-3.5" />
+                {viewMode === 'marquee' ? 'View All Rides' : 'Back to Reel'}
+              </button>
+            )}
           </div>
         </div>
 
         {/* Terrain Filter Strip (only in Grid mode) */}
         <AnimatePresence>
-          {viewMode === 'grid' && (
+          {viewMode === 'grid' && rides.length > 0 && (
             <motion.div
               initial={{ opacity: 0, height: 0 }}
               animate={{ opacity: 1, height: 'auto' }}
@@ -217,10 +329,26 @@ export function ArchiveGallery() {
         </AnimatePresence>
       </div>
 
-      {/* Marquee Mode OR Filterable Grid Mode */}
-      {viewMode === 'marquee' ? (
+      {/* Content */}
+      {loading ? (
+        <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10">
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
+            {[0, 1].map((n) => (
+              <div
+                key={n}
+                className="h-72 border border-[#333333] bg-[#1A1A1A] animate-pulse"
+              />
+            ))}
+          </div>
+        </div>
+      ) : rides.length === 0 ? (
+        <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10">
+          <p className="py-12 text-center font-mono-label text-xs text-[#9A9A95] border border-[#333333]">
+            No past rides logged in Supabase yet.
+          </p>
+        </div>
+      ) : viewMode === 'marquee' ? (
         <div className="relative marquee-container border-y border-[#333333] py-8 bg-[#0B0B0B]/60 overflow-hidden">
-          {/* Edge fade hairlines */}
           <div className="pointer-events-none absolute inset-y-0 left-0 w-10 sm:w-24 bg-gradient-to-r from-[#111111] to-transparent z-20" />
           <div className="pointer-events-none absolute inset-y-0 right-0 w-10 sm:w-24 bg-gradient-to-l from-[#111111] to-transparent z-20" />
 
@@ -230,7 +358,7 @@ export function ArchiveGallery() {
                 <ArchiveCard
                   key={`${ride.id}-${idx}`}
                   ride={ride}
-                  onClick={() => setSelectedIndex(idx % PAST_RIDES.length)}
+                  onClick={() => setSelectedIndex(idx % rides.length)}
                   className="w-[300px] sm:w-[360px] lg:w-[400px] shrink-0"
                 />
               ))}
@@ -239,9 +367,9 @@ export function ArchiveGallery() {
         </div>
       ) : (
         <div className="mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
             {filteredGridRides.map((ride) => {
-              const originalIndex = PAST_RIDES.findIndex((p) => p.id === ride.id)
+              const originalIndex = rides.findIndex((p) => p.id === ride.id)
               return (
                 <ArchiveCard
                   key={ride.id}
@@ -288,7 +416,6 @@ export function ArchiveGallery() {
               onClick={(e) => e.stopPropagation()}
               className="relative w-full max-w-5xl max-h-[90vh] overflow-y-auto border border-[#333333] bg-[#111111] grid grid-cols-1 lg:grid-cols-12"
             >
-              {/* Close button */}
               <button
                 onClick={() => setSelectedIndex(null)}
                 aria-label="Close ride story"
@@ -297,9 +424,8 @@ export function ArchiveGallery() {
                 <X className="h-4 w-4" />
               </button>
 
-              {/* Left Large Photo */}
               <div className="relative lg:col-span-7 bg-[#0B0B0B] border-b lg:border-b-0 lg:border-r border-[#333333] min-h-[260px]">
-                <img
+                <RideImage
                   src={activeRide.image}
                   alt={activeRide.title}
                   className="h-full w-full object-cover"
@@ -310,12 +436,11 @@ export function ArchiveGallery() {
                     {activeRide.coordinates}
                   </span>
                   <span className="bg-[#D1FF00] text-[#111111] px-2.5 py-1 font-mono-label text-[10px] font-bold">
-                    {selectedIndex + 1} / {PAST_RIDES.length}
+                    {selectedIndex + 1} / {rides.length}
                   </span>
                 </div>
               </div>
 
-              {/* Right Story Drawer Panel */}
               <div className="lg:col-span-5 p-6 sm:p-8 flex flex-col justify-between">
                 <div>
                   <span className="font-mono-label text-[10px] text-[#D1FF00] block mb-2">
@@ -328,7 +453,6 @@ export function ArchiveGallery() {
                     {activeRide.route}
                   </p>
 
-                  {/* Key Telemetry Grid */}
                   <div className="grid grid-cols-3 gap-3 mb-6">
                     <div className="border border-[#2B2B2B] bg-[#1A1A1A] p-3">
                       <span className="block font-mono-label text-[8px] text-[#9A9A95]">
@@ -373,7 +497,6 @@ export function ArchiveGallery() {
                   </ul>
                 </div>
 
-                {/* Next / Prev Controls */}
                 <div className="flex items-center justify-between pt-4 border-t border-[#333333]">
                   <button
                     onClick={goPrev}
