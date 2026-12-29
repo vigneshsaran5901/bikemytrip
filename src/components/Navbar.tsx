@@ -2,9 +2,16 @@ import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { AlertTriangle, ArrowUpRight, Menu, X } from 'lucide-react'
 import { SITE_CONFIG } from '../data/siteConfig'
+import { supabase } from '../lib/supabase' // <-- adjust path if your client is elsewhere
 
 interface NavbarProps {
   onJoinRideClick: () => void
+}
+
+interface LiveBannerData {
+  message: string
+  linkUrl?: string | null
+  badge: string
 }
 
 const NAV_LINKS = [
@@ -19,6 +26,11 @@ const NAV_LINKS = [
 
 export function Navbar({ onJoinRideClick }: NavbarProps) {
   const [bannerOpen, setBannerOpen] = useState<boolean>(SITE_CONFIG.urgentBanner.active)
+  const [liveBanner, setLiveBanner] = useState<LiveBannerData>({
+    message: SITE_CONFIG.urgentBanner.message,
+    linkUrl: null,
+    badge: SITE_CONFIG.urgentBanner.badge,
+  })
   const [scrolled, setScrolled] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
 
@@ -28,12 +40,67 @@ export function Navbar({ onJoinRideClick }: NavbarProps) {
     return () => window.removeEventListener('scroll', onScroll)
   }, [])
 
+  // Fetch the latest active announcement from Supabase
+  useEffect(() => {
+    let isMounted = true
+
+    async function fetchLiveAnnouncement() {
+      const { data, error } = await supabase
+        .from('announcements')
+        .select('id, message, title, summary, link_url, is_active, tag')
+        .eq('is_active', true)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle()
+
+      if (!isMounted || error) return
+
+      if (data) {
+        const text =
+          data.message?.trim() ||
+          [data.title, data.summary].filter(Boolean).join(' — ')
+
+        if (text) {
+          setLiveBanner({
+            message: text,
+            linkUrl: data.link_url || null,
+            badge: data.tag || SITE_CONFIG.urgentBanner.badge,
+          })
+          setBannerOpen(true)
+        }
+      } else {
+        // No active announcement in Supabase -> hide banner
+        setBannerOpen(false)
+      }
+    }
+
+    fetchLiveAnnouncement()
+    return () => {
+      isMounted = false
+    }
+  }, [])
+
   const scrollToSection = (href: string) => {
     setMobileOpen(false)
     const id = href.replace('#', '')
     const el = document.getElementById(id)
     if (el) {
       el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    }
+  }
+
+  const handleBannerCta = () => {
+    if (liveBanner.linkUrl) {
+      if (liveBanner.linkUrl.startsWith('#')) {
+        scrollToSection(liveBanner.linkUrl)
+      } else if (liveBanner.linkUrl.includes('#')) {
+        const hash = '#' + liveBanner.linkUrl.split('#')[1]
+        scrollToSection(hash)
+      } else {
+        window.open(liveBanner.linkUrl, '_blank', 'noopener,noreferrer')
+      }
+    } else {
+      scrollToSection(`#${SITE_CONFIG.urgentBanner.targetId}`)
     }
   }
 
@@ -53,15 +120,15 @@ export function Navbar({ onJoinRideClick }: NavbarProps) {
               <div className="flex min-w-0 items-center gap-2.5 text-xs sm:text-[13px] font-medium">
                 <span className="inline-flex shrink-0 items-center gap-1 bg-[#111111] px-2 py-0.5 font-mono-label text-[10px] font-bold text-[#D1FF00]">
                   <AlertTriangle className="h-3 w-3" />
-                  {SITE_CONFIG.urgentBanner.badge}
+                  {liveBanner.badge}
                 </span>
                 <p className="truncate font-semibold tracking-tight">
-                  {SITE_CONFIG.urgentBanner.message}
+                  {liveBanner.message}
                 </p>
               </div>
               <div className="flex shrink-0 items-center gap-3">
                 <button
-                  onClick={() => scrollToSection(`#${SITE_CONFIG.urgentBanner.targetId}`)}
+                  onClick={handleBannerCta}
                   className="hidden sm:inline-flex items-center gap-1 font-mono-label text-[10px] font-bold underline underline-offset-4 hover:opacity-70 cursor-pointer"
                 >
                   {SITE_CONFIG.urgentBanner.ctaLabel}
