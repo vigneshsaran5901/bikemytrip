@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { AlertTriangle, ArrowUpRight, Menu, X } from 'lucide-react'
 import { SITE_CONFIG } from '../data/siteConfig'
-import { supabase } from '../lib/supabase' // <-- adjust path if your client is elsewhere
+import { supabase } from '../lib/supabase'
 
 interface NavbarProps {
   onJoinRideClick: () => void
@@ -45,6 +45,8 @@ export function Navbar({ onJoinRideClick }: NavbarProps) {
     let isMounted = true
 
     async function fetchLiveAnnouncement() {
+      if (!supabase) return
+
       const { data, error } = await supabase
         .from('announcements')
         .select('id, message, title, summary, link_url, is_active, tag')
